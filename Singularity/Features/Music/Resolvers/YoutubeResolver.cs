@@ -97,8 +97,7 @@ internal class YoutubeResolver : IMediaResolver
     {
         if (track.MediaId is not { } id || !_audio.Enabled) return await OpenNativeAsync(track);
         var download = _audio.Prepare(id);
-        if (download.IsCompletedSuccessfully && download.Result is { } cached &&
-            cached.Buffered.IsCompletedSuccessfully && cached.Buffered.Result)
+        if (download.IsCompletedSuccessfully && download.Result is { } cached)
             return cached.Open();
 
         var native = OpenNativeAsync(track);
@@ -109,15 +108,8 @@ internal class YoutubeResolver : IMediaResolver
         // Only wait for the first chunk. A slow worker must not hold up the CLI fallback.
         if (await Task.WhenAny(download, deadline) == download && await download is { } audio)
         {
-            if (!native.IsCompleted && !audio.Buffered.IsCompleted)
-                await Task.WhenAny(audio.Buffered, native, Task.Delay(TimeSpan.FromSeconds(1)));
-            if (native.IsCompletedSuccessfully)
-                return await native;
-            if (!audio.Buffered.IsCompletedSuccessfully || audio.Buffered.Result)
-            {
-                DisposeUnusedAsync(native).Observe(_logger, "unused YouTube stream");
-                return audio.Open();
-            }
+            DisposeUnusedAsync(native).Observe(_logger, "unused YouTube stream");
+            return audio.Open();
         }
 
         if (await Task.WhenAny(native, deadline) == native) return await native;

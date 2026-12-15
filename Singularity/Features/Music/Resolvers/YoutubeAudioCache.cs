@@ -55,9 +55,6 @@ internal sealed class BufferedAudio(int length)
 
     internal Task<bool> Ready => _ready[0].Task;
 
-    // FFmpeg probing and normalization can consume several seconds of compressed audio.
-    internal Task<bool> Buffered => _ready[Math.Min(7, _ready.Length - 1)].Task;
-
     internal Stream Open() => _packets is { } packets ? new OpusPackets(packets) : new Reader(this);
 
     private sealed class Reader(BufferedAudio audio) : Stream
@@ -100,7 +97,7 @@ internal sealed class YoutubeAudioCache(YoutubeWorker worker, MusicOptions optio
     {
         lock (_items)
             return _items.TryGetValue(id, out var item) && item.Until > DateTimeOffset.UtcNow &&
-                   item.Download.IsCompletedSuccessfully && item.Download.Result?.Buffered is { IsCompletedSuccessfully: true, Result: true };
+                   item.Download.IsCompletedSuccessfully && item.Download.Result != null;
     }
 
     internal Task<BufferedAudio?> Prepare(string id)

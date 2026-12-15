@@ -8,6 +8,8 @@ namespace Singularity.Features.Music.Backends;
 
 internal class YoutubeBackend(ILogger<YoutubeBackend> logger)
 {
+    private static readonly HttpClient AudioHttp = new(new AudioOnlyHandler());
+    private readonly YoutubeClient _audio = new(AudioHttp);
     private readonly YoutubeClient _client = new();
 
     internal async Task<IVideo?> GetVideoAsync(VideoId videoId)
@@ -84,14 +86,14 @@ internal class YoutubeBackend(ILogger<YoutubeBackend> logger)
     internal async Task<IStreamInfo> GetStreamInfoAsync(VideoId videoId)
     {
         logger.LogDebug("Fetching stream manifest for video: {VideoId}", videoId.Value);
-        var manifest = await _client.Videos.Streams.GetManifestAsync(videoId);
+        var manifest = await _audio.Videos.Streams.GetManifestAsync(videoId);
         var streamInfo = manifest.GetAudioOnlyStreams().GetWithHighestBitrate();
 
         return streamInfo ?? throw new InvalidOperationException($"No audio stream found for video: {videoId.Value}");
     }
 
     internal async Task<Stream> GetStreamFromInfoAsync(IStreamInfo streamInfo) =>
-        await _client.Videos.Streams.GetAsync(streamInfo);
+        await _audio.Videos.Streams.GetAsync(streamInfo);
 
     internal async Task<Stream> GetStreamAsync(VideoId videoId)
     {

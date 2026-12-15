@@ -14,7 +14,6 @@ public class BufferedAudioTests
         using var input = new PausedStream(data);
         var fill = audio.FillAsync(input, CancellationToken.None);
         Assert.True(await audio.Ready.WaitAsync(TimeSpan.FromSeconds(2)));
-        Assert.False(audio.Buffered.IsCompleted);
         Assert.False(fill.IsCompleted);
         using var one = audio.Open();
         using var two = audio.Open();
@@ -27,7 +26,6 @@ public class BufferedAudioTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => one.ReadAsync(first, stop.Token).AsTask());
         input.Resume.SetResult();
         await fill;
-        Assert.True(await audio.Buffered);
         using var copy = new MemoryStream();
         await two.CopyToAsync(copy);
         Assert.Equal(data, copy.ToArray());
