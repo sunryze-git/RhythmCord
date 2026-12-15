@@ -23,6 +23,7 @@ public sealed class GuildPlayerTests : IAsyncLifetime
         public HashSet<string> Unresolvable { get; } = [];
         public Dictionary<string, Exception> StreamFailures { get; } = new();
         public List<string> PreFetched { get; } = [];
+        public TaskCompletionSource<Stream>? Delayed { get; set; }
 
         public Task<IReadOnlyList<MusicTrackNew>> ResolveSongsAsync(string query) => Task.FromResult<IReadOnlyList<MusicTrackNew>>([]);
 
@@ -30,6 +31,7 @@ public sealed class GuildPlayerTests : IAsyncLifetime
 
         public Task<Stream> ResolveStreamAsync(MusicTrackNew track)
         {
+            if (track.Title == "slow" && Delayed != null) return Delayed.Task;
             if (StreamFailures.TryGetValue(track.Title, out var failure)) throw failure;
             if (Unresolvable.Contains(track.Title)) throw new StreamUnavailableException("the video is private");
             return Task.FromResult<Stream>(new TitledStream(track.Title));
@@ -49,8 +51,9 @@ public sealed class GuildPlayerTests : IAsyncLifetime
         public Exception? Failure { get; set; }
         public TimeSpan Position => TimeSpan.Zero;
 
-        public async Task PlayAsync(Stream input, CancellationToken cancellationToken)
+        public async Task PlayAsync(Stream input, Action firstFrame, CancellationToken cancellationToken)
         {
+            firstFrame();
             var title = ((TitledStream)input).Title;
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock)
@@ -526,6 +529,30 @@ public sealed class GuildPlayerTests : IAsyncLifetime
 
         Assert.Single(more.Accepted);
         Assert.Equal(3, _player.Snapshot.Pending.Count);
+    }
+
+    [Fact]
+    public async Task Skip_does_not_wait_for_an_unfinished_lookup_and_disposes_its_late_stream()
+    {
+        Start();
+        _source.Delayed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await EnqueueAsync("slow", "next");
+        await _player.SkipAsync();
+        await WaitForCurrent("next");
+        var late = new MemoryStream();
+        _source.Delayed.SetResult(late);
+        await WaitUntil(() => !late.CanRead, "late stream disposal");
+    }
+
+    [Fact]
+    public async Task Adding_a_track_during_playback_prepares_the_new_head_only_once()
+    {
+        Start();
+        await EnqueueAsync("a");
+        await WaitForCurrent("a");
+        await EnqueueAsync("b");
+        await EnqueueAsync("c");
+        Assert.Equal(["b"], _source.PreFetched);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using NetCord.Gateway;
 using NetCord.Gateway.Voice;
 using Singularity.Features.Music.Models;
+using Singularity.Features.Music.Resolvers;
 using Singularity.Features.Music.Services;
 using Singularity.Observability;
 
@@ -77,10 +78,13 @@ internal sealed class DiscordVoiceSession(AudioService audio, BotMetrics metrics
         }
     }
 
-    public async Task PlayAsync(Stream input, CancellationToken cancellationToken)
+    public async Task PlayAsync(Stream input, Action firstFrame, CancellationToken cancellationToken)
     {
         var output = await EnsureStartedAsync();
-        await audio.StartAudioStreamAsync(input, output, cancellationToken);
+        if (input is OpusPackets packets)
+            await audio.SendOpusAsync(packets, _voiceStream!, firstFrame, cancellationToken);
+        else
+            await audio.StartAudioStreamAsync(input, output, firstFrame, cancellationToken);
     }
 
     // Opens the audio pipe on first use; it is then reused for every track.

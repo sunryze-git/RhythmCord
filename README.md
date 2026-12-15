@@ -77,6 +77,20 @@ regenerate the offline NuGet lockfile with:
 nix run .#fetch-deps -- deps.json
 ```
 
+The Nix package includes a persistent yt-dlp worker. YouTube playback races it
+against YoutubeExplode and keeps up to eight tracks (8 MiB each) in memory for
+20 minutes. Up to three downloads run concurrently. Longer files, live streams
+and worker failures use the regular playback path. With `Music:Normalize=false`,
+fully buffered stereo Opus tracks with 20 ms packets can skip transcoding.
+Other builds use the regular resolvers unless `SINGULARITY_PYTHON` and
+`SINGULARITY_WORKER` point to a Python environment with yt-dlp and PyAV and
+the bundled `youtube_worker.py` script.
+
+Run `result/bin/Singularity --benchmark-youtube` after `nix build` to measure
+time from a known video ID to the first decoded audio frame, including four
+repeats. This uses YouTube and FFmpeg without joining Discord. The bot logs
+the first successful voice write separately for live playback.
+
 ---
 
 ## Settings

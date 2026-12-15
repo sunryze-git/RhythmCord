@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Singularity.Features.Music.Models;
@@ -19,7 +20,7 @@ internal sealed class GuildPlayer : IAsyncDisposable
     private enum Outcome { Completed, Cancelled, Failed }
 
     private abstract record Message;
-    private sealed record EnqueueMessage(IReadOnlyList<MusicTrackNew> Tracks, bool Next, TaskCompletionSource<EnqueueResult> Reply) : Message;
+    private sealed record EnqueueMessage(IReadOnlyList<MusicTrackNew> Tracks, bool Next, long Started, TaskCompletionSource<EnqueueResult> Reply) : Message;
     private sealed record SkipMessage(MusicTrackNew? Expected, bool ClearQueue, TaskCompletionSource Reply) : Message;
     private sealed record ShuffleMessage(TaskCompletionSource Reply) : Message;
     private sealed record LoopMessage(LoopMode? Mode, MusicTrackNew? Expected, TaskCompletionSource<LoopMode?> Reply) : Message;
@@ -45,6 +46,7 @@ internal sealed class GuildPlayer : IAsyncDisposable
     private readonly TrackQueue _queue;
     private readonly HashSet<ulong> _skipVotes = [];
     private MusicTrackNew? _current;
+    private MusicTrackNew? _prepared;
     private LoopMode _loop;
     private bool _closing;
     private CancellationTokenSource? _trackCts;
@@ -104,10 +106,10 @@ internal sealed class GuildPlayer : IAsyncDisposable
 
     // ---------------------------------------------------------------- commands
 
-    internal Task<EnqueueResult> EnqueueAsync(IReadOnlyList<MusicTrackNew> tracks, bool next, ulong requestedBy)
+    internal Task<EnqueueResult> EnqueueAsync(IReadOnlyList<MusicTrackNew> tracks, bool next, ulong requestedBy, long started = 0)
     {
         foreach (var track in tracks) track.RequestedBy = requestedBy;
-        return Ask<EnqueueResult>(reply => new EnqueueMessage(tracks, next, reply));
+        return Ask<EnqueueResult>(reply => new EnqueueMessage(tracks, next, started, reply));
     }
 
     /// <summary>Skips the current track. If <paramref name="expected" /> is given and is no longer current, does nothing.</summary>
@@ -149,6 +151,12 @@ internal sealed class GuildPlayer : IAsyncDisposable
                 try
                 {
                     Handle(message);
+                    var next = _closing ? null : _queue.PeekNext();
+                    if (!ReferenceEquals(_prepared, next))
+                    {
+                        _prepared = next;
+                        if (next != null) _source.PreFetch(next);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -205,7 +213,7 @@ internal sealed class GuildPlayer : IAsyncDisposable
         var added = _queue.Add(m.Tracks, m.Next);
         _metrics.TracksQueued(added);
 
-        if (_current is null && added > 0) StartNext();
+        if (_current is null && added > 0) StartNext(m.Started);
 
         Complete(m.Reply, new EnqueueResult(added == m.Tracks.Count ? m.Tracks : m.Tracks.Take(added).ToList()));
     }
@@ -311,14 +319,14 @@ internal sealed class GuildPlayer : IAsyncDisposable
         }
     }
 
-    private void StartNext()
+    private void StartNext(long started = 0)
     {
         if (_closing) return;
 
         if (_queue.TryDequeue(out var next))
         {
             _current = next;
-            StartTrack(next);
+            StartTrack(next, started);
         }
         else
         {
@@ -328,7 +336,7 @@ internal sealed class GuildPlayer : IAsyncDisposable
         }
     }
 
-    private void StartTrack(MusicTrackNew track)
+    private void StartTrack(MusicTrackNew track, long started = 0)
     {
         CancelIdle();
         _skipVotes.Clear();
@@ -337,10 +345,8 @@ internal sealed class GuildPlayer : IAsyncDisposable
         _trackCts = cts;
         var generation = ++_generation;
 
-        // Warm up the next track while this one plays.
-        if (_queue.PeekNext() is { } upcoming) _source.PreFetch(upcoming);
-
-        _ = Task.Run(() => RunTrackAsync(track, generation, cts.Token));
+        if (started == 0) started = Stopwatch.GetTimestamp();
+        _ = Task.Run(() => RunTrackAsync(track, generation, started, cts.Token));
     }
 
     private void FinishClose() => _inbox.Writer.TryComplete();
@@ -378,13 +384,30 @@ internal sealed class GuildPlayer : IAsyncDisposable
 
     // ---------------------------------------------------------------- playing one track (runs off the loop)
 
-    private async Task RunTrackAsync(MusicTrackNew track, int generation, CancellationToken token)
+    private async Task<Stream> OpenAsync(MusicTrackNew track, CancellationToken token)
+    {
+        var pending = _source.ResolveStreamAsync(track);
+        try { return await pending.WaitAsync(token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            DisposeLateAsync(pending).Observe(_logger, "cancelled stream lookup");
+            throw;
+        }
+
+        static async Task DisposeLateAsync(Task<Stream> task)
+        {
+            var stream = await task;
+            await stream.DisposeAsync();
+        }
+    }
+
+    private async Task RunTrackAsync(MusicTrackNew track, int generation, long started, CancellationToken token)
     {
         var outcome = Outcome.Failed;
 
         try
         {
-            await using var stream = await _source.ResolveStreamAsync(track);
+            await using var stream = await OpenAsync(track, token);
 
             if (token.IsCancellationRequested)
             {
@@ -392,10 +415,12 @@ internal sealed class GuildPlayer : IAsyncDisposable
             }
             else
             {
-                _metrics.TrackStarted();
-                _logger.LogInformation("Now playing: {Title}", track.Title);
-
-                await _player.PlayAsync(stream, token);
+                await _player.PlayAsync(stream, () =>
+                {
+                    _metrics.TrackStarted();
+                    _logger.LogInformation("Now playing: {Title} (first frame sent in {ElapsedMs} ms)",
+                        track.Title, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                }, token);
                 outcome = token.IsCancellationRequested ? Outcome.Cancelled : Outcome.Completed;
             }
         }

@@ -67,6 +67,8 @@ public static class InfrastructureBootstrapper
 
         // Backends and resolvers; MediaResolver tries them in the order set by Music:ResolverOrder.
         services.AddSingleton<YoutubeBackend>();
+        services.AddSingleton<YoutubeWorker>();
+        services.AddSingleton<YoutubeAudioCache>();
         services.AddSingleton<YoutubeResolver>();
         services.AddSingleton<YtdlpResolver>();
         services.AddSingleton<IMediaResolver>(sp => sp.GetRequiredService<YoutubeResolver>());

@@ -12,6 +12,7 @@
       perSystem = { pkgs, lib, self', ... }:
         let
           dotnet = pkgs.dotnetCorePackages.dotnet_10;
+          python = pkgs.python3.withPackages (ps: [ ps.yt-dlp ps.av ]);
         in {
           packages.default = pkgs.buildDotnetModule {
             pname = "singularity";
@@ -51,7 +52,9 @@
             runtimeDeps = [ pkgs.libopus pkgs.libsodium ];
 
             makeWrapperArgs = [
-              "--prefix PATH : ${lib.makeBinPath [ pkgs.ffmpeg pkgs.yt-dlp ]}"
+              "--prefix PATH : ${lib.makeBinPath [ pkgs.ffmpeg pkgs.yt-dlp pkgs.deno ]}"
+              "--set SINGULARITY_PYTHON ${python}/bin/python3"
+              "--set SINGULARITY_WORKER ${./Singularity/Features/Music/Resolvers/youtube_worker.py}"
             ];
 
             executables = [ "Singularity" ];

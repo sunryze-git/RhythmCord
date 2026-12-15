@@ -6,6 +6,8 @@ namespace Singularity.Features.Music.Resolvers;
 
 internal sealed class SpotifyTrackLookup(HttpClient http)
 {
+    private readonly ExpiringCache<string> _queries = new(TimeSpan.FromHours(1), TimeProvider.System);
+
     public async Task<string> GetQueryAsync(string query)
     {
         if (!QueryUtil.TryGetWebUri(query, out var uri) || uri.Host != "open.spotify.com")
@@ -15,9 +17,11 @@ internal sealed class SpotifyTrackLookup(HttpClient http)
         if (!match.Success)
             throw new SearchException("Use a Spotify track link. Albums and playlists aren't supported.");
 
+        var id = match.Groups[1].Value;
+        if (_queries.TryGetFresh(id, out var cached)) return cached;
         try
         {
-            var html = await http.GetStringAsync($"https://open.spotify.com/embed/track/{match.Groups[1].Value}");
+            var html = await http.GetStringAsync($"https://open.spotify.com/embed/track/{id}");
             // Spotify embeds the track and artist names in the page's initial JSON state.
             var script = Regex.Match(html, """<script\b[^>]*\bid="__NEXT_DATA__"[^>]*>(.*?)</script>""",
                 RegexOptions.Singleline, TimeSpan.FromSeconds(1));
@@ -29,7 +33,11 @@ internal sealed class SpotifyTrackLookup(HttpClient http)
                 var names = artists?.Select(a => a?["name"]?.GetValue<string>()).Where(n => !string.IsNullOrWhiteSpace(n));
                 var artist = string.Join(" ", names ?? []);
                 if (!string.IsNullOrWhiteSpace(title) && artist.Length > 0)
-                    return $"{artist} - {title} audio";
+                {
+                    var search = $"{artist} - {title} audio";
+                    _queries.Set(id, search);
+                    return search;
+                }
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException

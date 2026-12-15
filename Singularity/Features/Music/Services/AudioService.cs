@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
+using Singularity.Features.Music.Resolvers;
 using Singularity.Infrastructure;
 using Singularity.Observability;
 
@@ -22,11 +23,21 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
 
     private long _consumedBytes;
 
+    internal Task SendOpusAsync(OpusPackets packets, Stream output, Action firstFrame, CancellationToken token)
+    {
+        Interlocked.Exchange(ref _consumedBytes, 0);
+        return packets.SendAsync(output, () =>
+        {
+            if (Interlocked.Add(ref _consumedBytes, FrameSize) == FrameSize) firstFrame();
+            metrics.AudioBytes(FrameSize);
+        }, token);
+    }
+
     public TimeSpan Position =>
         TimeSpan.FromTicks((long)(Volatile.Read(ref _consumedBytes) / BytesPerSecond * TimeSpan.TicksPerSecond));
 
     /// <summary>Plays the stream once. Cancelling 'stopToken' ends playback quietly (no exception).</summary>
-    internal async Task StartAudioStreamAsync(Stream inStream, Stream outStream, CancellationToken stopToken)
+    internal async Task StartAudioStreamAsync(Stream inStream, Stream outStream, Action firstFrame, CancellationToken stopToken)
     {
         ArgumentNullException.ThrowIfNull(inStream);
         ArgumentNullException.ThrowIfNull(outStream);
@@ -38,7 +49,7 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
 
         try
         {
-            await ConvertToPcmAsync(inStream, outStream, stopToken);
+            await ConvertToPcmAsync(inStream, outStream, firstFrame, stopToken);
         }
         catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
         {
@@ -58,7 +69,7 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
         }
     }
 
-    private async Task ConvertToPcmAsync(Stream inputStream, Stream outputStream, CancellationToken token)
+    private async Task ConvertToPcmAsync(Stream inputStream, Stream outputStream, Action firstFrame, CancellationToken token)
     {
         Interlocked.Exchange(ref _consumedBytes, 0); // reset position per song/loop iteration
 
@@ -89,7 +100,7 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
         errorTask.Observe();
 
         var writeTask = Task.Run(() => GuardAsync(() => PumpInputAsync(inputStream, process, pipeCts.Token), pipeCts));
-        var readTask = Task.Run(() => GuardAsync(() => PumpOutputAsync(process, outputStream, pipeCts.Token), pipeCts));
+        var readTask = Task.Run(() => GuardAsync(() => PumpOutputAsync(process, outputStream, firstFrame, pipeCts.Token), pipeCts));
         var pumps = Task.WhenAll(writeTask, readTask);
 
         try
@@ -153,7 +164,7 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
     }
 
     // Read stdout with exact 20ms frame boundaries
-    private async Task PumpOutputAsync(Process process, Stream outputStream, CancellationToken token)
+    private async Task PumpOutputAsync(Process process, Stream outputStream, Action firstFrame, CancellationToken token)
     {
         var buffer = new byte[FrameSize];
         var stdout = process.StandardOutput.BaseStream;
@@ -173,9 +184,9 @@ internal class AudioService(ILogger<AudioService> logger, MusicOptions options, 
             if (filled < FrameSize)
                 Array.Clear(buffer, filled, FrameSize - filled);
 
-            Interlocked.Add(ref _consumedBytes, filled);
-            metrics.AudioBytes(filled);
             await outputStream.WriteAsync(buffer.AsMemory(0, FrameSize), token);
+            if (Interlocked.Add(ref _consumedBytes, filled) == filled) firstFrame();
+            metrics.AudioBytes(filled);
         }
     }
 }

@@ -9,7 +9,7 @@ internal interface ITrackPlayer
     TimeSpan Position { get; }
 
     /// <summary>Plays the stream until it ends or <paramref name="cancellationToken" /> is cancelled (which returns quietly).</summary>
-    Task PlayAsync(Stream input, CancellationToken cancellationToken);
+    Task PlayAsync(Stream input, Action firstFrame, CancellationToken cancellationToken);
 }
 
 /// <summary>The part of the voice connection the player needs.</summary>

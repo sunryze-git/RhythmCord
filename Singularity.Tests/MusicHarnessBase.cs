@@ -41,8 +41,9 @@ public abstract class MusicHarnessBase : IAsyncLifetime
     {
         public TimeSpan Position => TimeSpan.Zero;
 
-        public async Task PlayAsync(Stream input, CancellationToken cancellationToken)
+        public async Task PlayAsync(Stream input, Action firstFrame, CancellationToken cancellationToken)
         {
+            firstFrame();
             try
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);

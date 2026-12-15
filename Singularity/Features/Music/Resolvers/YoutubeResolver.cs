@@ -24,8 +24,14 @@ internal class YoutubeResolver : IMediaResolver
     // Stream manifests, started early so playback begins sooner. Their URLs expire, hence the lifetime.
     private readonly ExpiringCache<Task<IStreamInfo>> _streams;
 
-    public YoutubeResolver(YoutubeBackend backend, MusicOptions options, TimeProvider time, ILogger<YoutubeResolver> logger)
+    private readonly YoutubeAudioCache _audio;
+    private readonly ExpiringCache<IVideo> _searches;
+
+    public YoutubeResolver(YoutubeBackend backend, MusicOptions options, TimeProvider time, ILogger<YoutubeResolver> logger,
+        YoutubeAudioCache audio)
     {
+        _audio = audio;
+        _searches = new ExpiringCache<IVideo>(TimeSpan.FromMinutes(10), time);
         _backend = backend;
         _options = options;
         _logger = logger;
@@ -69,8 +75,14 @@ internal class YoutubeResolver : IMediaResolver
             // is not fatal here: playback re-resolves on demand and the chain can fall back to yt-dlp.
             Warm(videoId.Value);
 
-            var video = await _backend.GetVideoAsync(videoId);
-            return video == null ? [] : [FromVideo(video, query)];
+            var key = "video:" + videoId.Value;
+            if (!_searches.TryGetFresh(key, out var video))
+            {
+                video = await _backend.GetVideoAsync(videoId);
+                if (video == null) return [];
+                _searches.Set(key, video);
+            }
+            return [FromVideo(video, query)];
         }
 
         return [];
@@ -83,30 +95,69 @@ internal class YoutubeResolver : IMediaResolver
 
     public async Task<Stream?> GetStreamAsync(MusicTrackNew track)
     {
-        var videoId = track.MediaId ?? track.Url;
+        if (track.MediaId is not { } id || !_audio.Enabled) return await OpenNativeAsync(track);
+        var download = _audio.Prepare(id);
+        if (download.IsCompletedSuccessfully && download.Result is { } cached &&
+            cached.Buffered.IsCompletedSuccessfully && cached.Buffered.Result)
+            return cached.Open();
 
-        if (track.MediaId is { } id && _streams.TryGetFresh(id, out var pending) && pending is { IsFaulted: false, IsCanceled: false })
+        var native = OpenNativeAsync(track);
+        var deadline = Task.Delay(TimeSpan.FromSeconds(6));
+        if (await Task.WhenAny(native, download, deadline) == native && native.IsCompletedSuccessfully)
+            return await native;
+
+        // Only wait for the first chunk. A slow worker must not hold up the CLI fallback.
+        if (await Task.WhenAny(download, deadline) == download && await download is { } audio)
         {
-            try
+            if (!native.IsCompleted && !audio.Buffered.IsCompleted)
+                await Task.WhenAny(audio.Buffered, native, Task.Delay(TimeSpan.FromSeconds(1)));
+            if (native.IsCompletedSuccessfully)
+                return await native;
+            if (!audio.Buffered.IsCompletedSuccessfully || audio.Buffered.Result)
             {
-                return await _backend.GetStreamFromInfoAsync(await pending);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Pre-resolved stream for '{Title}' failed, resolving again.", track.Title);
-                _streams.Remove(id);
+                DisposeUnusedAsync(native).Observe(_logger, "unused YouTube stream");
+                return audio.Open();
             }
         }
 
-        return await _backend.GetStreamAsync(videoId);
+        if (await Task.WhenAny(native, deadline) == native) return await native;
+        DisposeUnusedAsync(native).Observe(_logger, "late YouTube stream");
+        throw new TimeoutException("YouTube stream lookup timed out.");
     }
 
-    public void PreFetch(MusicTrackNew track) => Warm(track.MediaId);
+    private static async Task DisposeUnusedAsync(Task<Stream> native)
+    {
+        try { await (await native).DisposeAsync(); }
+        catch (Exception) { /* The other source won. */ }
+    }
+
+    private async Task<Stream> OpenNativeAsync(MusicTrackNew track)
+    {
+        if (track.MediaId is not { } id || !_streams.TryGetFresh(id, out var pending))
+            return await _backend.GetStreamAsync(track.MediaId ?? track.Url);
+
+        try
+        {
+            return await _backend.GetStreamFromInfoAsync(await pending);
+        }
+        catch
+        {
+            _streams.Remove(id);
+            throw;
+        }
+    }
+
+    public void PreFetch(MusicTrackNew track)
+    {
+        if (track.MediaId is not { } id) return;
+        if (_audio.Enabled) _ = _audio.Prepare(id);
+        else Warm(id);
+    }
 
     // Starts (once per lifetime) the stream manifest fetch for a video, in the background.
     private void Warm(string? videoId)
     {
-        if (string.IsNullOrEmpty(videoId)) return;
+        if (string.IsNullOrEmpty(videoId) || _audio.Contains(videoId)) return;
         if (_streams.TryGetFresh(videoId, out var existing) && existing is { IsFaulted: false, IsCanceled: false }) return;
 
         var task = _backend.GetStreamInfoAsync(new VideoId(videoId));
@@ -117,8 +168,12 @@ internal class YoutubeResolver : IMediaResolver
 
     private async Task<IReadOnlyList<MusicTrackNew>> ResolveSearchAsync(string query)
     {
-        var result = await _backend.SearchFirstVideoAsync(query);
-        if (result == null) return [];
+        if (!_searches.TryGetFresh("search:" + query, out var result))
+        {
+            result = await _backend.SearchFirstVideoAsync(query);
+            if (result == null) return [];
+            _searches.Set("search:" + query, result);
+        }
 
         Warm(result.Id.Value);
         return [FromVideo(result, query)];

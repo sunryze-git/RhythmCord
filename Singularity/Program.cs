@@ -15,6 +15,7 @@ using Singularity.Features.General;
 using Singularity.Features.Music;
 using Singularity.Features.Music.Backends;
 using Singularity.Features.Music.Models;
+using Singularity.Features.Music.Resolvers;
 using Singularity.Infrastructure;
 using Singularity.Observability;
 
@@ -30,6 +31,7 @@ public abstract class Program
     {
         try
         {
+            if (args is ["--benchmark-youtube"]) return await YoutubeBenchmark.RunAsync();
             await RunAsync(args);
             return 0;
         }
@@ -119,6 +121,7 @@ public abstract class Program
         {
             logger.LogInformation("Started in {ElapsedMs} ms.", startup.ElapsedMilliseconds);
             _ = host.Services.GetRequiredService<YoutubeBackend>().WarmUpAsync();
+            host.Services.GetRequiredService<YoutubeWorker>().WarmUp();
         });
 
         GatewayClient? client;

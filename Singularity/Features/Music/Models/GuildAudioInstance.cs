@@ -32,6 +32,7 @@ internal sealed class GuildAudioInstance(
     private async Task<IReadOnlyList<MusicTrackNew>> EnqueueAsync(
         RequestOrigin origin, Task<IReadOnlyList<MusicTrackNew>> resolveTask, bool next)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         notifier.Update(origin);
 
         var joinTask = voice.JoinAsync(origin);
@@ -49,7 +50,7 @@ internal sealed class GuildAudioInstance(
             throw;
         }
 
-        var result = await player.EnqueueAsync(await resolveTask, next, origin.UserId);
+        var result = await player.EnqueueAsync(await resolveTask, next, origin.UserId, started);
         if (result.Accepted.Count == 0)
             throw new SearchException($"The queue is full ({options.MaxQueueLength} tracks).");
 
