@@ -47,6 +47,11 @@ public static class InfrastructureBootstrapper
     {
         // Shared, stateless services
         services.AddSingleton<GuildAudioInstanceOrchestrator>();
+        services.AddHttpClient<SpotifyTrackLookup>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+            client.MaxResponseContentBufferSize = 1024 * 1024;
+        });
         services.AddSingleton<MediaResolver>();
         services.AddSingleton<ITrackSource>(sp => sp.GetRequiredService<MediaResolver>());
         services.AddSingleton(sp => new MusicSearch(

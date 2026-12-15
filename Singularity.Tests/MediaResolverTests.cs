@@ -44,7 +44,56 @@ public class MediaResolverTests
     }
 
     private static MediaResolver Build(BotMetrics metrics, string[]? order, params IMediaResolver[] resolvers) =>
-        new(resolvers, new MusicOptions { ResolverOrder = order ?? ["a", "b"] }, metrics, NullLogger<MediaResolver>.Instance);
+        new(resolvers, new MusicOptions { ResolverOrder = order ?? ["a", "b"] }, metrics,
+            NullLogger<MediaResolver>.Instance, new SpotifyTrackLookup(new HttpClient(new SpotifyHandler())));
+
+    private sealed class SpotifyHandler(string? html = null) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("https://open.spotify.com/embed/track/4cOdK2wGLETKBW3PvgPWqT", request.RequestUri?.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent(html ?? """
+                    <script id="__NEXT_DATA__" type="application/json">
+                    {"props":{"pageProps":{"state":{"data":{"entity":{"title":"Song","artists":[{"name":"A"},{"name":"B"}]}}}}}}
+                    </script>
+                    """)
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc")]
+    [InlineData("https://open.spotify.com/intl-de/track/4cOdK2wGLETKBW3PvgPWqT")]
+    public async Task Spotify_tracks_use_normal_search(string url)
+    {
+        var resolver = new FakeResolver("a", SongSource.YouTube) { Resolve = q => Found(q, SongSource.YouTube) };
+        var result = await Build(new BotMetrics(), null, resolver).ResolveSongsAsync(url);
+        Assert.Equal("A B - Song audio", Assert.Single(resolver.Queries));
+        Assert.Single(result);
+    }
+
+    [Fact]
+    public async Task Missing_spotify_metadata_gives_search_guidance()
+    {
+        using var http = new HttpClient(new SpotifyHandler("<html></html>"));
+        var lookup = new SpotifyTrackLookup(http);
+        var error = await Assert.ThrowsAsync<SearchException>(() =>
+            lookup.GetQueryAsync("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"));
+        Assert.Contains("song title and artist", error.Message);
+    }
+
+    [Theory]
+    [InlineData("https://open.spotify.com/playlist/abc")]
+    [InlineData("https://open.spotify.com/album/abc")]
+    [InlineData("https://open.spotify.com/track/bad")]
+    public async Task Unsupported_spotify_links_stop_before_playback(string url)
+    {
+        var resolver = new FakeResolver("a", SongSource.YouTube);
+        await Assert.ThrowsAsync<SearchException>(() => Build(new BotMetrics(), null, resolver).ResolveSongsAsync(url));
+        Assert.Empty(resolver.Queries);
+    }
 
     private static IReadOnlyList<MusicTrackNew> Found(string title, SongSource source = SongSource.Ytdlp) =>
         [Tracks.Make(title, source)];

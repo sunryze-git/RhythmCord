@@ -146,7 +146,7 @@ JSON is available at `/api/stats` and a health check at `/healthz`.
 
 | Command | Description |
 | :--- | :--- |
-| `/play <query>` | Play a track via URL or search query (supports optional `next` flag). |
+| `/play <query>` | Play a URL or search query (optional `next` flag). Spotify track links search YouTube by artist and title, so versions may differ. Spotify albums and playlists are unsupported. |
 | `/search <query>` | List the best matches in a menu and queue the one you pick. |
 | `/skip` | Skip the current track. The requester, someone with Move Members, or whoever is alone with the bot skips immediately; otherwise it is a majority vote. |
 | `/stop` | Stop playback and clear the guild queue (Move Members, or alone with the bot). |

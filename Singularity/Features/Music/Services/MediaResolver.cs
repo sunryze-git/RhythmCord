@@ -33,8 +33,12 @@ internal sealed class MediaResolver : ITrackSource
     private readonly BotMetrics _metrics;
     private readonly ILogger<MediaResolver> _logger;
 
-    public MediaResolver(IEnumerable<IMediaResolver> resolvers, MusicOptions options, BotMetrics metrics, ILogger<MediaResolver> logger)
+    private readonly SpotifyTrackLookup _spotify;
+
+    public MediaResolver(IEnumerable<IMediaResolver> resolvers, MusicOptions options, BotMetrics metrics,
+        ILogger<MediaResolver> logger, SpotifyTrackLookup spotify)
     {
+        _spotify = spotify;
         _metrics = metrics;
         _logger = logger;
         _resolvers = Order(resolvers.ToList(), options.EffectiveResolverOrder, logger);
@@ -47,6 +51,7 @@ internal sealed class MediaResolver : ITrackSource
         if (string.IsNullOrWhiteSpace(query))
             throw new SearchException("The search query cannot be empty.");
 
+        query = await _spotify.GetQueryAsync(query);
         return await FirstAnswerAsync(query, resolver => resolver.ResolveAsync(query));
     }
 
