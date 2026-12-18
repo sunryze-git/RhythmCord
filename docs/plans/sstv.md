@@ -24,7 +24,7 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
     directory that is always deleted.
   - `SstvCommands`: `/sstv image mode signal noise` and a message command "Send as SSTV" that
     uses the first image attachment of the message (attachments only, never embed URLs).
-- `SstvOptions` (`Sstv:*`): `Cooldown` (30 s), `MaxConcurrent` (2), `MaxImageBytes` (25 MiB),
+- `SstvOptions` (`Sstv:*`): `Cooldown` (30 s), `MaxConcurrent` (1), `MaxImageBytes` (25 MiB),
   `JobTimeout` (60 s).
 - Randomness: each job gets a fresh seed. The DSP takes an explicit seed so tests are repeatable.
 
@@ -44,7 +44,8 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
    320x240 frame for a square input (test with ffprobe; these tests need ffmpeg, which the bot
    already requires, so they fail rather than skip without it).
 6. Input handling: a non-image attachment, an image over `MaxImageBytes` and a file ffmpeg cannot
-   decode each get a clear ephemeral reply and leave no temp files (tests).
+   decode each get a clear private reply (ephemeral, or a deleted placeholder plus an ephemeral
+   followup once work has started) and leave no temp files (tests).
 7. Load limits: cooldown and the concurrency limit are enforced and configurable (tests); README
    Features and Settings list `/sstv`, "Send as SSTV" and the `Sstv:*` settings.
 8. `/sstv` and "Send as SSTV" register on a real host (`StartupWiringTests` style test).
@@ -59,7 +60,7 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
        Skills: `test-driven-development`. Verify: `nix develop --command dotnet test --filter Sstv`.
 2. [x] Renderer, service, options, commands, DI wiring, README. Criteria 1, 5-9.
        Verify: `nix develop --command dotnet build && nix develop --command dotnet test`.
-3. [ ] Fresh-context review (`gpt-6.3-astra`, medium) against these criteria.
+3. [x] Fresh-context review (`gpt-6.3-astra`, medium) against these criteria.
 
 ## Progress
 
@@ -71,6 +72,17 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
   the changed files. End to end in Release on polaris (angry cat image, warm): Robot36 Radio 0.79 s,
   Robot36 Phone 0.89 s, Martin1 Radio 3.96 s, Martin1 Phone 3.43 s; mp4 about 0.7 MiB (Robot36)
   and 1.9 MiB (Martin1). Frames from the C# videos checked by eye against the Python output.
+- Review 1 (`gpt-6.3-astra`, medium): changes required. Blocking: failures after the public
+  placeholder were public; the job timeout did not cover the download (a stalled CDN body could
+  hold a slot forever); no command-level tests and the quality test did not use production noise
+  for both modes. Also: Martin M1 job peaks at about 1.1 GiB (test host process), cooldown
+  rejection briefly held a slot, ffmpeg not reaped on cancellation, README said CPU time.
+- Fixes (folded into their commits with fixup + autosquash): `SstvJobRunner` owns the flow behind
+  `ISstvReplies`; one deadline (`JobTimeout`) covers download and rendering and is linked to host
+  shutdown; failures delete the placeholder and follow up ephemerally; slot freed before replying;
+  10 MiB upload check; ffmpeg killed and reaped in `finally`; `MaxConcurrent` default 1; quality
+  test covers both modes and all signals at the Normal settings. 13 new runner/cancellation tests.
+- After fixes: each commit builds and passes `dotnet test` on its own; final 406 passed.
 - Not verified: Discord playback (criterion 10, manual), speed on solstice, peak memory for Martin
   (worker estimate: a few hundred MB).
 
@@ -80,12 +92,17 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
   repo would rewrite the unrelated `OpusPackets.cs`; scoped to changed files with `--include` (globs
   did not work). One full test run failed once on an existing network-touching test
   (`ConnectToTcpHostAsync`), passed on rerun.
-- Planner: first test file failed to compile on tuple types (fixed).
+- Planner: first test file failed to compile on tuple types (fixed). Per-commit check found two
+  commits whose tests used types from later commits; tests moved to the right commits.
+- Reviewer: `hostname` missing on polaris; used `/proc/sys/kernel/hostname`.
 
 ## Later
 
 - Flaky existing test that touches the network (`ConnectToTcpHostAsync`), seen once by the chunk 1 worker.
-- Peak memory measurement for Martin M1 jobs, before raising `Sstv:MaxConcurrent`.
+- Peak memory measurement for Martin M1 jobs, before raising `Sstv:MaxConcurrent`; the DSP keeps
+  several full-length double arrays and could use float or streaming stages.
+- `CommandCooldown` prunes entries older than 5 minutes past 2048 users, so cooldowns over 5 minutes
+  can expire early (existing code, all commands).
 
 - Deploy to solstice (flake input bump in `~/flake`, `nh os switch` on solstice): needs its own go.
 - Optional extra output: the decoded PNG or the WAV alongside the mp4.
