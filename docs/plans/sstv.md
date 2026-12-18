@@ -83,7 +83,20 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
   10 MiB upload check; ffmpeg killed and reaped in `finally`; `MaxConcurrent` default 1; quality
   test covers both modes and all signals at the Normal settings. 13 new runner/cancellation tests.
 - After fixes: each commit builds and passes `dotnet test` on its own; final 406 passed.
-- Not verified: Discord playback (criterion 10, manual), speed on solstice, peak memory for Martin
+- Review 2 (`gpt-6.3-astra`, medium): timeout and coverage fixed; still blocking: (a) the ephemeral
+  followup was sent even if deleting the placeholder failed, and Discord may let the first followup
+  replace a still-deferred placeholder and drop the ephemeral flag; (b) the acknowledgement ran
+  outside the deadline, so a stuck Discord request held the slot. Non-blocking: no recovery when
+  the upload is rejected; quality test compared to noise-free, not Clean; the ffmpeg cleanup test
+  did not prove ffmpeg had started or rule out a zombie.
+- Fixes: the placeholder is first edited to a neutral text, then deleted, then the reason goes out
+  as an ephemeral followup (if both edit and delete fail, nothing is sent); acknowledgement runs
+  under the deadline and gives up quietly; a rejected upload gets a private explanation; quality
+  test asserts Radio and Phone > Clean > noise-free for both modes; the cleanup test waits for a
+  running ffmpeg, cancels, and checks the pid is gone from /proc. Timing tests passed 5 of 5 runs.
+  Each commit builds and tests on its own; final 408 passed.
+- Not verified: the edit, delete and ephemeral followup sequence against real Discord (manual, with
+  criterion 10). Discord playback (criterion 10, manual), speed on solstice, peak memory for Martin
   (worker estimate: a few hundred MB).
 
 ## Friction
