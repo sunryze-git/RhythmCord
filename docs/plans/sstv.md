@@ -95,6 +95,12 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
   test asserts Radio and Phone > Clean > noise-free for both modes; the cleanup test waits for a
   running ffmpeg, cancels, and checks the pid is gone from /proc. Timing tests passed 5 of 5 runs.
   Each commit builds and tests on its own; final 408 passed.
+- Review 3 (`gpt-6-luna`, medium) on the two fixes: privacy and failure replies fixed. Raised as
+  blocking: cancellation inside a DSP stage is cooperative, so a cancelled job keeps its slot until
+  the stage ends. Not changed, by design: the slot caps memory and the stage is at most about 1.6 s
+  on polaris; documented in `SstvService.TransmitAsync`. Raised: production `FailAsync` untested.
+  Fixed: the sequence is `SstvCommands.FailPrivatelyAsync`, tested for all four edit/delete
+  outcomes. Each commit builds and tests on its own; final 412 passed.
 - Not verified: the edit, delete and ephemeral followup sequence against real Discord (manual, with
   criterion 10). Discord playback (criterion 10, manual), speed on solstice, peak memory for Martin
   (worker estimate: a few hundred MB).
