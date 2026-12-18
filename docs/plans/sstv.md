@@ -40,8 +40,9 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
    the Radio and Phone presets at default noise keep the image recognisable (error below 40) and
    are clearly worse than Clean (unit tests).
 5. Rendering: for a synthetic PNG, the service produces an mp4 with one H.264 video stream and one
-   AAC stream whose duration matches the audio within 1 s, and an aspect-preserving 320x240 frame
-   for a square input (test with ffprobe; skipped with a reason if ffmpeg is missing).
+   AAC stream whose duration matches the audio within 1 s plus the 1 s hold, and an aspect-preserving
+   320x240 frame for a square input (test with ffprobe; these tests need ffmpeg, which the bot
+   already requires, so they fail rather than skip without it).
 6. Input handling: a non-image attachment, an image over `MaxImageBytes` and a file ffmpeg cannot
    decode each get a clear ephemeral reply and leave no temp files (tests).
 7. Load limits: cooldown and the concurrency limit are enforced and configurable (tests); README
@@ -54,21 +55,37 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
 
 ## Chunks
 
-1. [ ] DSP core and tests: `Features/Sstv/Dsp/*`, `Singularity.Tests/Sstv*Tests.cs`. Criteria 2-4.
+1. [x] DSP core and tests: `Features/Sstv/Dsp/*`, `Singularity.Tests/Sstv*Tests.cs`. Criteria 2-4.
        Skills: `test-driven-development`. Verify: `nix develop --command dotnet test --filter Sstv`.
-2. [ ] Renderer, service, options, commands, DI wiring, README. Criteria 1, 5-9.
+2. [x] Renderer, service, options, commands, DI wiring, README. Criteria 1, 5-9.
        Verify: `nix develop --command dotnet build && nix develop --command dotnet test`.
 3. [ ] Fresh-context review (`gpt-6.3-astra`, medium) against these criteria.
 
 ## Progress
 
-- 2026-12-18: plan drafted, waiting for "go".
+- 2026-12-18: plan drafted; user said "go".
+- Chunk 1 (Sonnet worker): `a5866be`, `8262276`, `ef20c4d`. Clean round trip error Robot36 6.16,
+  Martin1 2.20. Seed 7 Robot36: Clean 6.19, Radio 17.31, Phone 17.38. Drift 1500 ppm: 92.6 without
+  sync tracking, 7.1 with it.
+- Chunk 2 (planner): `da4dbd6`, `5aceab3`. `dotnet test`: 393 passed. Whitespace format verified on
+  the changed files. End to end in Release on polaris (angry cat image, warm): Robot36 Radio 0.79 s,
+  Robot36 Phone 0.89 s, Martin1 Radio 3.96 s, Martin1 Phone 3.43 s; mp4 about 0.7 MiB (Robot36)
+  and 1.9 MiB (Martin1). Frames from the C# videos checked by eye against the Python output.
+- Not verified: Discord playback (criterion 10, manual), speed on solstice, peak memory for Martin
+  (worker estimate: a few hundred MB).
 
 ## Friction
 
-- none yet
+- Chunk 1 worker: in-place `sed -i` blocked by the hook (used Edit). `dotnet format` over the whole
+  repo would rewrite the unrelated `OpusPackets.cs`; scoped to changed files with `--include` (globs
+  did not work). One full test run failed once on an existing network-touching test
+  (`ConnectToTcpHostAsync`), passed on rerun.
+- Planner: first test file failed to compile on tuple types (fixed).
 
 ## Later
+
+- Flaky existing test that touches the network (`ConnectToTcpHostAsync`), seen once by the chunk 1 worker.
+- Peak memory measurement for Martin M1 jobs, before raising `Sstv:MaxConcurrent`.
 
 - Deploy to solstice (flake input bump in `~/flake`, `nh os switch` on solstice): needs its own go.
 - Optional extra output: the decoded PNG or the WAV alongside the mp4.
