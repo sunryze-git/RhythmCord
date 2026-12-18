@@ -16,6 +16,7 @@ using Singularity.Features.Music;
 using Singularity.Features.Music.Backends;
 using Singularity.Features.Music.Models;
 using Singularity.Features.Music.Resolvers;
+using Singularity.Features.Sstv;
 using Singularity.Infrastructure;
 using Singularity.Observability;
 
@@ -89,14 +90,16 @@ public abstract class Program
         builder.Services.AddSingleton<CommandCooldown>();
         builder.Services.AddSingleton(TimeProvider.System);
 
-        // Tunables (Music:* and Booru:* settings; defaults are in the options classes)
+        // Tunables (Music:*, Booru:* and Sstv:* settings; defaults are in the options classes)
         builder.Services.AddSingleton(builder.Configuration.GetSection("Music").Get<MusicOptions>() ?? new MusicOptions());
         builder.Services.AddSingleton(builder.Configuration.GetSection("Booru").Get<BooruOptions>() ?? new BooruOptions());
+        builder.Services.AddSingleton(builder.Configuration.GetSection("Sstv").Get<SstvOptions>() ?? new SstvOptions());
 
         // Features
         builder.Services.AddMusicFeature();
         builder.Services.AddMusicInteractions();
         builder.Services.AddBooruFeature();
+        builder.Services.AddSstvFeature();
 
         // Observability: aggregate-only stats, one place for reporting errors, a read-only local dashboard
         builder.Services.AddSingleton(metrics);
@@ -164,6 +167,7 @@ public abstract class Program
         // Register Commands
         host.AddApplicationCommandModule<FunCommands>();
         host.AddApplicationCommandModule<BooruCommands>();
+        host.AddApplicationCommandModule<SstvCommands>();
         host.AddMusicModules();
 
         try

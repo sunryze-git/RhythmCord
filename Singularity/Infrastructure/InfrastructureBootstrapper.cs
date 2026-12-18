@@ -16,6 +16,7 @@ using Singularity.Features.Music.Models;
 using Singularity.Features.Music.Player;
 using Singularity.Features.Music.Resolvers;
 using Singularity.Features.Music.Services;
+using Singularity.Features.Sstv;
 using Singularity.Observability;
 
 namespace Singularity.Infrastructure;
@@ -114,6 +115,14 @@ public static class InfrastructureBootstrapper
         // E621Client sets its own base address and User-Agent.
         services.AddHttpClient<IE621Client, E621Client>();
         services.AddSingleton<BooruService>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddSstvFeature(this IServiceCollection services)
+    {
+        services.AddSingleton<SstvService>();
+        services.AddSingleton<SstvJobRunner>();
 
         return services;
     }

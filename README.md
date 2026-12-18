@@ -9,6 +9,7 @@
 * **Fast Music:** A music feature capable of YouTube and most major services through YT-DLP.
 * **DM Reminders (In Development):** Direct message scheduled alert system.
 * **Booru Integration:** Image search through E621.
+* **SSTV Transmissions:** Sends an image over a simulated slow-scan TV radio link and replies with a video of it being received, noise and all.
 
 ---
 
@@ -23,7 +24,8 @@ Singularity/
 │   ├── General/                 # Standard bot utilities (/ping, /info)
 │   ├── Music/                   # Self-contained Audio Domain Slice
 │   ├── Reminders/               # DM Reminder Slice (Scheduled tasks)
-│   └── Booru/                   # Booru Browser Slice
+│   ├── Booru/                   # Booru Browser Slice
+│   └── Sstv/                    # SSTV encoder, channel simulation, decoder and video
 ├── Infrastructure/              # Cross-cutting concerns & DI extension methods
 └── Program.cs                   # Entry point and bot setup
 ```
@@ -95,7 +97,7 @@ the first successful voice write separately for live playback.
 
 ## Settings
 
-All optional; defaults are in `MusicOptions` / `BooruOptions`.
+All optional; defaults are in `MusicOptions` / `BooruOptions` / `SstvOptions`.
 
 | Setting | Default | |
 | :--- | :--- | :--- |
@@ -112,6 +114,10 @@ All optional; defaults are in `MusicOptions` / `BooruOptions`.
 | `Music:StreamInfoLifetime` | `00:20:00` | How long a pre-fetched YouTube stream is trusted. |
 | `Music:ResolverOrder` | `["youtube","ytdlp"]` | Which lookup is tried first. yt-dlp is slower but survives YouTube changes. |
 | `Booru:Cooldown` | `00:00:03` | Per-user cooldown on `/e621`. |
+| `Sstv:Cooldown` | `00:00:30` | Per-user cooldown on `/sstv` and "Send as SSTV". |
+| `Sstv:MaxConcurrent` | `1` | SSTV jobs running at once; others are told to try again. A Robot36 job takes about a second and Martin M1 about four on a desktop CPU. A Martin M1 job peaks at about 1 GiB of memory. |
+| `Sstv:MaxImageBytes` | `26214400` | Largest image accepted (25 MiB). |
+| `Sstv:JobTimeout` | `00:01:00` | Give up on an SSTV job (download and rendering) after this long. |
 
 ---
 
@@ -184,3 +190,11 @@ Replies are Components V2 messages. `/status` carries Skip, Loop, Shuffle, Stop,
 | Command | Description |
 | :--- | :--- |
 | `/e621 <tags>` | Searches for a random post. Supports optional `<type>` and `<rating>` filters.
+
+---
+
+## SSTV Command Reference
+| Command | Description |
+| :--- | :--- |
+| `/sstv <image>` | Encodes the image as SSTV audio, sends it through a simulated channel, decodes it like a receiver and replies with an mp4 of the picture arriving line by line, with the transmission audio. Optional `<mode>` (Robot36, 37 s, or Martin M1, 2 min), `<signal>` (shortwave radio, a phone recording a speaker, or clean hiss) and `<noise>` (light, normal, heavy). Each run gets different noise. Only the finished video is posted; problems are told only to the person who asked. |
+| _Apps → Send as SSTV_ | Message context menu: the same with Robot36 over shortwave radio, using the first image attached to the message. |
