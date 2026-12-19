@@ -13,4 +13,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - run: dotnet test Singularity.sln --configuration Release
