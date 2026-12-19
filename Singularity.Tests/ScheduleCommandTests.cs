@@ -118,6 +118,7 @@ public sealed class ScheduleCommandTests : MusicHarnessBase
         await ReachScheduledTimeAsync(TimeSpan.FromMinutes(30));
 
         // Tests cannot connect to voice, so the attempt to join the saved channel ends in this message.
+        await WaitUntil(() => ChannelMessages().Any(), "the join failure message");
         var message = Assert.Single(ChannelMessages());
         Assert.Contains("I couldn't join your voice channel", TextIn(message));
         Assert.False(Orchestrator.GuildIsActive(GuildId));
