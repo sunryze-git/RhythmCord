@@ -563,7 +563,7 @@ public sealed class GuildPlayerTests : IAsyncLifetime
         await EnqueueAsync("a", "b");
         await WaitForCurrent("a");
 
-        Assert.Contains("b", _source.PreFetched);
+        await WaitUntil(() => _source.PreFetched.Contains("b"), "'b' to be prefetched");
     }
 
     [Fact]
