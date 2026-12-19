@@ -114,6 +114,8 @@ port follows its modes, channel models, sync-tracking decoder and video timing.
 - Planner: first test file failed to compile on tuple types (fixed). Per-commit check found two
   commits whose tests used types from later commits; tests moved to the right commits.
 - Reviewer: `hostname` missing on polaris; used `/proc/sys/kernel/hostname`.
+- PR CI: the runner had no ffmpeg, so 9 SSTV tests failed there; the workflow now installs it.
+  The same run hit a race in the existing prefetch test from master, which now waits.
 
 ## Later
 
